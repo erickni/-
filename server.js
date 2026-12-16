@@ -17,9 +17,22 @@ const SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update(
 const ADMIN_HASH = crypto.scryptSync(ADMIN_PASSWORD, 'blog-admin-salt', 64).toString('hex')
 const ADMIN_COOKIE = crypto.createHash('sha256').update(SECRET + '|admin').digest('hex')
 
+// pg-connection-string lets ?sslmode=require in the URL override the ssl object,
+// which turns on full certificate verification against Altare's self-signed cert.
+// Strip it and set ssl explicitly.
+var connString = process.env.DATABASE_URL || ''
+if (connString) {
+  try {
+    var u = new URL(connString)
+    u.searchParams.delete('sslmode')
+    connString = u.toString()
+  } catch (e) {}
+}
+delete process.env.PGSSLMODE
+
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: process.env.DATABASE_URL ? { rejectUnauthorized: false } : false,
+  connectionString: connString || undefined,
+  ssl: connString ? { rejectUnauthorized: false } : false,
   max: 5
 })
 
