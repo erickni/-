@@ -1,0 +1,17 @@
+{
+  "name": "my-blog",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A small dynamic blog for Altare Always Free (Node.js + Postgres)",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "marked": "^15.0.1",
+    "pg": "^8.13.1"
+  }
+}
