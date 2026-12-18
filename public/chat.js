@@ -11,7 +11,7 @@
     divider.setAttribute('aria-expanded', String(expanded))
     var label = divider.querySelector('span')
     if (label) label.textContent = expanded ? longDateLabel(divider.dataset.day) : divider.dataset.shortLabel
-    document.querySelectorAll('.entry-message[data-day], .search-result[data-day]').forEach(function (item) {
+    document.querySelectorAll('.entry-message[data-day]').forEach(function (item) {
       if (item.dataset.day !== divider.dataset.day) return
       var time = item.querySelector('time[data-full-time]')
       if (time) time.textContent = expanded ? time.dataset.fullTime : time.dataset.shortTime
@@ -56,17 +56,38 @@
     input.style.height = Math.min(input.scrollHeight, 220) + 'px'
   }
 
+  var beijingDateTimeFormatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  })
+
+  function beijingParts(date) {
+    return beijingDateTimeFormatter.formatToParts(date).reduce(function (parts, part) {
+      if (part.type !== 'literal') parts[part.type] = part.value
+      return parts
+    }, {})
+  }
+
   function dateKey(date) {
-    return date.getFullYear() + '-' +
-      String(date.getMonth() + 1).padStart(2, '0') + '-' +
-      String(date.getDate()).padStart(2, '0')
+    var parts = beijingParts(date)
+    return parts.year + '-' + parts.month + '-' + parts.day
+  }
+
+  function dateOffsetKey(day, offsetDays) {
+    var date = new Date(day + 'T00:00:00Z')
+    date.setUTCDate(date.getUTCDate() + offsetDays)
+    return date.toISOString().slice(0, 10)
   }
 
   function dateLabel(day) {
-    var today = new Date()
-    var yesterday = new Date(Date.now() - 86400000)
-    if (day === dateKey(today)) return '今天'
-    if (day === dateKey(yesterday)) return '昨天'
+    var today = dateKey(new Date())
+    if (day === today) return '今天'
+    if (day === dateOffsetKey(today, -1)) return '昨天'
     return day
   }
 
@@ -112,8 +133,9 @@
     article.dataset.day = day
 
     var meta = makeElement('div', 'entry-message-meta')
-    var shortTime = String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0')
-    var fullTime = date.getFullYear() + '年' + (date.getMonth() + 1) + '月' + date.getDate() + '日 ' + shortTime
+    var parts = beijingParts(date)
+    var shortTime = parts.hour + ':' + parts.minute
+    var fullTime = Number(parts.year) + '年' + Number(parts.month) + '月' + Number(parts.day) + '日 ' + shortTime
     var time = makeElement('time', '', shortTime)
     time.dataset.shortTime = shortTime
     time.dataset.fullTime = fullTime

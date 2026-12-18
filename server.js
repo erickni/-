@@ -8,6 +8,16 @@ const path = require('path')
 const app = express()
 const PORT = process.env.PORT || 3000
 const SITE_TITLE = process.env.BLOG_TITLE || '树洞'
+const BEIJING_TIME_ZONE = 'Asia/Shanghai'
+const beijingDateTimeFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: BEIJING_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23'
+})
 
 // pg-connection-string overrides the ssl object when ?sslmode is in the URL.
 // Altare uses a self-signed cert, so strip it and set ssl explicitly.
@@ -48,23 +58,37 @@ function esc(s) {
 }
 
 function fmtDate(d) {
-  const t = new Date(d)
-  const p = n => String(n).padStart(2, '0')
-  return t.getFullYear() + '-' + p(t.getMonth() + 1) + '-' + p(t.getDate())
+  const parts = beijingParts(d)
+  return `${parts.year}-${parts.month}-${parts.day}`
 }
 
 function fmtTime(d) {
-  const t = new Date(d)
-  return String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0')
+  const parts = beijingParts(d)
+  return `${parts.hour}:${parts.minute}`
+}
+
+function beijingParts(d) {
+  return Object.fromEntries(
+    beijingDateTimeFormatter.formatToParts(new Date(d))
+      .filter(part => part.type !== 'literal')
+      .map(part => [part.type, part.value])
+  )
 }
 
 function fmtFullDate(d) {
-  const t = new Date(d)
-  return `${t.getFullYear()}年${t.getMonth() + 1}月${t.getDate()}日`
+  const parts = beijingParts(d)
+  return `${Number(parts.year)}年${Number(parts.month)}月${Number(parts.day)}日`
 }
 
 function fmtFullDateTime(d) {
   return `${fmtFullDate(d)} ${fmtTime(d)}`
+}
+
+function fmtDateOffset(d, offsetDays) {
+  const parts = beijingParts(d)
+  const date = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)))
+  date.setUTCDate(date.getUTCDate() + offsetDays)
+  return date.toISOString().slice(0, 10)
 }
 
 function makeExcerpt(body) {
@@ -117,7 +141,7 @@ function page(title, inner) {
   const isSearch = title === '搜索'
   const topTitle = isSearch ? '搜索聊天记录' : title
   return `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#ededed"><title>${esc(title)}</title><link rel="stylesheet" href="/style.css?v=wechat-chat-2"></head><body>
+<meta name="theme-color" content="#ededed"><title>${esc(title)}</title><link rel="stylesheet" href="/style.css?v=wechat-chat-3"></head><body>
 <div class="app-shell"><section class="app-column">
     <header class="app-topbar">
       ${isSearch ? '<a class="top-back" href="/diary" aria-label="返回">‹</a>' : ''}
@@ -127,7 +151,7 @@ function page(title, inner) {
     <main class="site-main">${inner}</main>
   </section>
 </div>
-<script src="/chat.js?v=chat-recall-dates" defer></script>
+<script src="/chat.js?v=chat-beijing-time" defer></script>
 </body></html>`
 }
 
@@ -165,7 +189,7 @@ app.get('/diary', async (req, res) => {
       'SELECT * FROM posts WHERE published=true ORDER BY created_at ASC, id ASC'
     )
     const today = fmtDate(new Date())
-    const yesterday = fmtDate(new Date(Date.now() - 86400000))
+    const yesterday = fmtDateOffset(new Date(), -1)
     let lastDay = ''
     const timeline = rows.map(p => {
       const day = fmtDate(p.created_at)
@@ -193,7 +217,7 @@ app.get('/diary', async (req, res) => {
       </div>
       <form class="chat-composer" method="post" action="/admin/save" id="write">
         <label class="sr-only" for="entry-body">写下此刻</label>
-        <textarea id="entry-body" name="body" rows="1" placeholder="写一句，或写一段……" required></textarea>
+        <textarea id="entry-body" name="body" rows="1" placeholder="输入消息…" required></textarea>
         <div class="composer-controls"><span id="save-state" class="save-state" role="status" aria-live="polite"></span><button type="submit" aria-label="发送" disabled>发送</button></div>
       </form>
     </section>`))
@@ -207,7 +231,7 @@ app.get('/search', async (req, res) => {
     const q = String(req.query.q || '').trim().slice(0, 100)
     const period = String(req.query.period || 'all')
     const { rows: months } = await pool.query(
-      `SELECT DISTINCT to_char(created_at, 'YYYY-MM') AS month FROM posts
+      `SELECT DISTINCT to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM') AS month FROM posts
        WHERE published=true AND recalled_at IS NULL
        ORDER BY month DESC`
     )
@@ -216,7 +240,7 @@ app.get('/search', async (req, res) => {
     let month = ''
     let after = ''
     if (period === '7d') after = new Date(Date.now() - 7 * 86400000).toISOString()
-    else if (period === 'month') after = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString()
+    else if (period === 'month') after = new Date(`${currentMonth}-01T00:00:00+08:00`).toISOString()
     else if (/^\d{4}-\d{2}$/.test(period) && monthValues.has(period)) month = period
     const escapedQ = q.replace(/[\\%_]/g, '\\$&')
 
@@ -224,7 +248,7 @@ app.get('/search', async (req, res) => {
       `SELECT id,body,created_at FROM posts
        WHERE published=true AND recalled_at IS NULL
          AND ($1 = '' OR body ILIKE '%' || $1 || '%' ESCAPE E'\\\\')
-         AND ($2 = '' OR to_char(created_at, 'YYYY-MM') = $2)
+          AND ($2 = '' OR to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM') = $2)
          AND ($3 = '' OR created_at >= $3::timestamptz)
        ORDER BY created_at DESC, id DESC`,
       [escapedQ, month, after]
@@ -248,14 +272,14 @@ app.get('/search', async (req, res) => {
         ? `${esc(excerpt.slice(0, localMatch))}<mark>${esc(excerpt.slice(localMatch, localMatch + q.length))}</mark>${esc(excerpt.slice(localMatch + q.length))}`
         : esc(excerpt)
       const day = fmtDate(p.created_at)
-      const dayLabel = day === fmtDate(new Date()) ? '今天' : day === fmtDate(new Date(Date.now() - 86400000)) ? '昨天' : day
+      const dayLabel = day === fmtDate(new Date()) ? '今天' : day === fmtDateOffset(new Date(), -1) ? '昨天' : day
       const divider = day !== lastDay
         ? `<button class="search-day-divider" type="button" data-day="${esc(day)}" data-short-label="${esc(dayLabel)}" aria-expanded="false" aria-label="点击查看具体日期"><span>${esc(dayLabel)}</span></button>`
         : ''
       lastDay = day
-      return divider + `<a class="search-result" data-day="${esc(day)}" href="/diary#entry-${p.id}">
+      return divider + `<a class="search-result" href="/diary#entry-${p.id}">
         <span class="search-result-avatar" aria-hidden="true">我</span>
-        <span class="search-result-copy"><span class="search-result-meta"><strong>我</strong><time data-short-time="${fmtTime(p.created_at)}" data-full-time="${esc(fmtFullDateTime(p.created_at))}">${fmtTime(p.created_at)}</time></span>
+        <span class="search-result-copy"><span class="search-result-meta"><strong>我</strong><time>${esc(fmtFullDateTime(p.created_at))}</time></span>
         <span class="search-result-text">${excerptHtml}</span></span>
       </a>`
     }).join('')
