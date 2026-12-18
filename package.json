@@ -2,7 +2,7 @@
   "name": "my-blog",
   "version": "1.0.0",
   "private": true,
-  "description": "A small dynamic blog for Altare Always Free (Node.js + Postgres)",
+  "description": "A single-user chat-style journal for Altare (Node.js + Postgres)",
   "scripts": {
     "start": "node server.js"
   },
@@ -11,7 +11,6 @@
   },
   "dependencies": {
     "express": "^4.21.2",
-    "marked": "^15.0.1",
     "pg": "^8.13.1"
   }
 }
